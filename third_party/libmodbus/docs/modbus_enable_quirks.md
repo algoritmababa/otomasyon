@@ -22,6 +22,12 @@ offers the following flags:
 - `MODBUS_QUIRK_MAX_SLAVE` allows slave addresses between 247 and 255.
 - `MODBUS_QUIRK_REPLY_TO_BROADCAST` force a reply to a broadcast request when the
   device is a slave in RTU mode (should be enabled on the slave device).
+- `MODBUS_QUIRK_SKIP_LEADING_ZEROS` discards the `0x00` bytes received before
+  the first byte (slave address) of an RTU frame. This is useful when line noise,
+  typically RS-485 driver turn-on glitches, prepends spurious `0x00` bytes to
+  the frames. RTU only, ignored by the TCP backends. As `0x00` is the broadcast
+  address, a server (slave) with this quirk enabled no longer receives
+  broadcast requests.
 
 You can combine the flags by using the bitwise OR operator.
 

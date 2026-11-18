@@ -503,6 +503,34 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
         /* Computes remaining bytes */
         length_to_read -= rc;
 
+        if (step == _STEP_FUNCTION && (ctx->quirks & MODBUS_QUIRK_SKIP_LEADING_ZEROS) &&
+            ctx->backend->backend_type == _MODBUS_BACKEND_TYPE_RTU) {
+            /* Line noise (e.g. RS-485 driver turn-on glitches) can produce
+             * spurious 0x00 bytes before the real frame. In RTU mode the
+             * first byte of a frame is the slave address; drop any 0x00
+             * bytes found before it, then wait for the missing header
+             * bytes. */
+            int nb_zeros = 0;
+
+            while (nb_zeros < msg_length && msg[nb_zeros] == 0x00) {
+                nb_zeros++;
+            }
+
+            if (nb_zeros > 0) {
+                if (ctx->debug) {
+                    printf("[skipped %d leading 0x00 byte(s)]", nb_zeros);
+                }
+                msg_length -= nb_zeros;
+                memmove(msg, msg + nb_zeros, msg_length);
+                length_to_read += nb_zeros;
+                if (msg_length == 0) {
+                    /* Only noise so far: keep waiting with the current
+                     * (response or indication) timeout. */
+                    continue;
+                }
+            }
+        }
+
         if (length_to_read == 0) {
             switch (step) {
             case _STEP_FUNCTION:
