@@ -4,6 +4,7 @@
 // Kullanım:
 //   turb_csv <olcumler.csv> [--test-orani 0.3] [--seed 42] [--trees 300]
 //            [--depth 8] [--haric kolon1,kolon2] [--model model.yml] [--loro]
+//            [--saat-oncesi HH:MM]
 //
 // CSV'de "recording" ve "category" (LOW / MEDIUM / HIGH) kolonları zorunludur.
 // Sayısal kolonlar özellik olarak kullanılır; meta kolonlar (pencere, kare ve
@@ -13,6 +14,10 @@
 // Bölme KAYIT bazında yapılır: aynı videonun pencereleri birbirine çok benzediği
 // için hepsi ya eğitimde ya testte olur. Tek kaydı olan sınıflarda bu mümkün
 // olmadığından o kaydın pencereleri zamana göre bölünür (son pencereler test).
+//
+// --saat-oncesi 17:00: yalnızca kayıt saati 17:00'dan önce olan kayıtlar
+// kullanılır. Saat, "note" kolonundaki "@YYYY-MM-DD HH:MM:SS" bilgisinden,
+// yoksa "YY-MM-DD_HH-MM-SS..." biçimindeki kayıt adından okunur.
 //
 // --loro: ek olarak "bir kaydı dışarıda bırak" çapraz doğrulaması yapar.
 
@@ -56,6 +61,7 @@ struct Options {
     int trees = 300, depth = 8;
     std::set<std::string> exclude;
     bool loro = false;
+    std::string beforeTime;  // "HH:MM"; boşsa filtre yok
 };
 
 std::vector<std::string> splitCsvLine(const std::string& line) {
@@ -84,6 +90,22 @@ std::string cn2Of(const std::string& note) {
     if (p == std::string::npos) return "?";
     auto e = note.find(' ', p);
     return note.substr(p + 4, e == std::string::npos ? std::string::npos : e - p - 4);
+}
+
+// Kaydın saatini "HH:MM" olarak döndürür; bulunamazsa boş.
+std::string timeOf(const std::string& note, const std::string& recording) {
+    auto p = note.find('@');
+    if (p != std::string::npos) {
+        auto sp = note.find(' ', p);
+        if (sp != std::string::npos && sp + 6 <= note.size()) return note.substr(sp + 1, 5);
+    }
+    // Kayıt adı: YY-MM-DD_HH-MM-SS-...
+    auto u = recording.find('_');
+    if (u != std::string::npos && u + 6 <= recording.size()) {
+        std::string t = recording.substr(u + 1, 5);
+        if (t.size() == 5 && t[2] == '-') { t[2] = ':'; return t; }
+    }
+    return "";
 }
 
 cv::Ptr<cv::ml::RTrees> fitForest(const std::vector<Row>& rows, const std::vector<int>& idx,
@@ -151,6 +173,7 @@ int main(int argc, char** argv) {
         else if (a == "--depth") o.depth = std::atoi(next().c_str());
         else if (a == "--model") o.modelPath = next();
         else if (a == "--loro") o.loro = true;
+        else if (a == "--saat-oncesi") o.beforeTime = next();
         else if (a == "--haric") {
             std::stringstream ss(next());
             for (std::string c; std::getline(ss, c, ',');) o.exclude.insert(c);
@@ -158,7 +181,8 @@ int main(int argc, char** argv) {
     }
     if (pos.size() != 1) {
         std::cerr << "Kullanim: turb_csv <olcumler.csv> [--test-orani 0.3] [--seed 42] "
-                     "[--trees 300] [--depth 8] [--haric k1,k2] [--model model.yml] [--loro]\n";
+                     "[--trees 300] [--depth 8] [--haric k1,k2] [--model model.yml] [--loro] "
+                     "[--saat-oncesi HH:MM]\n";
         return 1;
     }
     o.csv = pos[0];
@@ -178,8 +202,21 @@ int main(int argc, char** argv) {
     if (cRec < 0 || cCat < 0) { std::cerr << "recording / category kolonu yok\n"; return 1; }
 
     std::vector<std::vector<std::string>> raw;
-    while (std::getline(in, line))
-        if (!line.empty()) raw.push_back(splitCsvLine(line));
+    std::set<std::string> droppedRecs;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        auto r = splitCsvLine(line);
+        if (!o.beforeTime.empty()) {
+            const std::string t = timeOf(cNote >= 0 ? r[cNote] : "", r[cRec]);
+            if (t.empty() || t >= o.beforeTime) { droppedRecs.insert(r[cRec]); continue; }
+        }
+        raw.push_back(r);
+    }
+    if (!o.beforeTime.empty()) {
+        std::printf("Saat filtresi: %s ve sonrasi (veya saati okunamayan) %zu kayit cikarildi:\n",
+                    o.beforeTime.c_str(), droppedRecs.size());
+        for (const auto& r : droppedRecs) std::printf("  %s\n", r.c_str());
+    }
 
     // Özellik kolonları: tümü sayısal (veya NaN) olan, meta olmayan, en az bir değeri dolu
     std::vector<int> featCols;
