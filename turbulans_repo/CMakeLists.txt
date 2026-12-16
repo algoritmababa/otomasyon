@@ -9,7 +9,7 @@ endif()
 
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs ml)
 
-add_library(turb_features STATIC src/features.cpp src/exposure.cpp)
+add_library(turb_features STATIC src/features.cpp src/exposure.cpp src/report.cpp)
 target_include_directories(turb_features PUBLIC src ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(turb_features PUBLIC ${OpenCV_LIBS})
 
@@ -18,3 +18,6 @@ target_link_libraries(turb_train PRIVATE turb_features)
 
 add_executable(turb_predict src/predict.cpp)
 target_link_libraries(turb_predict PRIVATE turb_features)
+
+add_executable(turb_csv src/train_csv.cpp)
+target_link_libraries(turb_csv PRIVATE turb_features)

@@ -48,6 +48,26 @@ Pozlaması kötü görüntüde sınıf ve güven `-` olur, son sütunda neden ya
 `pozlama_kotu:karanlik`, `asiri_parlak`, `siyah_kirpilma`, `beyaz_kirpilma`,
 `kontrast_yok`.
 
+## Hazır ölçümlerden (CSV) eğitim ve test
+
+Video pencerelerinden önceden çıkarılmış ölçümler (jitter, flow, sharpness, ...)
+için:
+
+```bash
+./build/turb_csv olcumler.csv --test-orani 0.3 --seed 42 --model csv_model.yml --loro
+# belirli kolonları dışarıda bırakmak için: --haric intensity_mean,intensity_p95
+```
+
+- CSV'de `recording` ve `category` (LOW / MEDIUM / HIGH) kolonları zorunlu.
+  Sayısal kolonlar özellik olur; pencere/kare/ROI kolonları ve tamamı NaN olan
+  kolonlar atlanır, kısmen boş olanlar eğitim medyanıyla doldurulur.
+- Bölme **kayıt (video) bazında** yapılır; aynı videonun pencereleri hem
+  eğitimde hem testte olmaz. Tek kaydı olan sınıfta pencereler zamana göre
+  bölünür ve bu durum uyarıyla belirtilir.
+- Sonuçlar pencere bazında ve kayıt bazında (çoğunluk oyu) raporlanır.
+- `--loro`: her kaydı sırayla dışarıda bırakan çapraz doğrulama ve hatalı
+  kayıtların Cn2 değerleriyle listesi.
+
 ## Pozlama dayanıklılığı (`src/exposure.cpp`)
 
 1. **Kalite kontrolü** (`analyzeExposure`): kırpılmış piksel oranı (<5 veya
