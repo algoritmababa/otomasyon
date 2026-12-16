@@ -68,6 +68,8 @@ için:
 - Sonuçlar pencere bazında ve kayıt bazında (çoğunluk oyu) raporlanır.
 - `--saat-oncesi HH:MM`: kayıt saati (note içindeki `@tarih saat`, yoksa kayıt
   adı) bu saatten önce olan kayıtlar kullanılır; çıkarılanlar listelenir.
+- `--zaman-testi HH:MM`: rastgele bölme yerine bu saatten önceki kayıtlarla
+  eğitir, sonrakilerle test eder (ör. akşam görüntülerinin etkisini ölçmek).
 - `--loro`: her kaydı sırayla dışarıda bırakan çapraz doğrulama ve hatalı
   kayıtların Cn2 değerleriyle listesi.
 

@@ -4,7 +4,7 @@
 // Kullanım:
 //   turb_csv <olcumler.csv> [--test-orani 0.3] [--seed 42] [--trees 300]
 //            [--depth 8] [--haric kolon1,kolon2] [--model model.yml] [--loro]
-//            [--saat-oncesi HH:MM]
+//            [--saat-oncesi HH:MM] [--zaman-testi HH:MM]
 //
 // CSV'de "recording" ve "category" (LOW / MEDIUM / HIGH) kolonları zorunludur.
 // Sayısal kolonlar özellik olarak kullanılır; meta kolonlar (pencere, kare ve
@@ -18,6 +18,10 @@
 // --saat-oncesi 17:00: yalnızca kayıt saati 17:00'dan önce olan kayıtlar
 // kullanılır. Saat, "note" kolonundaki "@YYYY-MM-DD HH:MM:SS" bilgisinden,
 // yoksa "YY-MM-DD_HH-MM-SS..." biçimindeki kayıt adından okunur.
+//
+// --zaman-testi 17:00: rastgele bölme yerine, saati 17:00'dan önce olan
+// kayıtlarla eğitir, 17:00 ve sonrasındakilerle test eder (ör. akşam
+// görüntülerinin modele etkisini ölçmek için).
 //
 // --loro: ek olarak "bir kaydı dışarıda bırak" çapraz doğrulaması yapar.
 
@@ -51,6 +55,7 @@ const std::set<std::string> kMeta = {"window", "start_frame", "end_frame", "fram
 struct Row {
     std::string recording, note;
     int label = -1, window = 0;
+    std::string time;      // "HH:MM" (bilinmiyorsa boş)
     std::vector<float> x;  // NaN olabilir
 };
 
@@ -62,6 +67,7 @@ struct Options {
     std::set<std::string> exclude;
     bool loro = false;
     std::string beforeTime;  // "HH:MM"; boşsa filtre yok
+    std::string splitTime;   // "HH:MM"; doluysa zamana göre bölme
 };
 
 std::vector<std::string> splitCsvLine(const std::string& line) {
@@ -174,6 +180,7 @@ int main(int argc, char** argv) {
         else if (a == "--model") o.modelPath = next();
         else if (a == "--loro") o.loro = true;
         else if (a == "--saat-oncesi") o.beforeTime = next();
+        else if (a == "--zaman-testi") o.splitTime = next();
         else if (a == "--haric") {
             std::stringstream ss(next());
             for (std::string c; std::getline(ss, c, ',');) o.exclude.insert(c);
@@ -182,7 +189,7 @@ int main(int argc, char** argv) {
     if (pos.size() != 1) {
         std::cerr << "Kullanim: turb_csv <olcumler.csv> [--test-orani 0.3] [--seed 42] "
                      "[--trees 300] [--depth 8] [--haric k1,k2] [--model model.yml] [--loro] "
-                     "[--saat-oncesi HH:MM]\n";
+                     "[--saat-oncesi HH:MM] [--zaman-testi HH:MM]\n";
         return 1;
     }
     o.csv = pos[0];
@@ -245,6 +252,7 @@ int main(int argc, char** argv) {
         row.note = cNote >= 0 ? r[cNote] : "";
         row.label = it->second;
         row.window = cWin >= 0 ? std::atoi(r[cWin].c_str()) : 0;
+        row.time = timeOf(row.note, row.recording);
         for (int j : featCols) {
             float v;
             row.x.push_back(parseFloat(r[j], v) ? v : NAN);
@@ -270,8 +278,22 @@ int main(int argc, char** argv) {
     std::mt19937 rng(o.seed);
     std::vector<int> trainIdx, testIdx;
     std::set<std::string> testRecs;
-    std::printf("\nBolme (kayit bazinda, test orani %.2f):\n", o.testRatio);
-    for (int c = 0; c < 3; ++c) {
+    if (!o.splitTime.empty()) {
+        // Zamana göre bölme: saat < splitTime eğitim, diğerleri test
+        int n[2][3] = {{0, 0, 0}, {0, 0, 0}};
+        for (const auto& [rec, idx] : byRec) {
+            const Row& r0 = rows[idx[0]];
+            const bool isTest = r0.time.empty() || r0.time >= o.splitTime;
+            if (isTest) testRecs.insert(rec);
+            ++n[isTest][r0.label];
+            for (int i : idx) (isTest ? testIdx : trainIdx).push_back(i);
+        }
+        std::printf("\nBolme (zamana gore, %s oncesi egitim / sonrasi test):\n", o.splitTime.c_str());
+        for (int c = 0; c < 3; ++c)
+            std::printf("  %-6s: %d kayit egitim, %d kayit test\n", kShort[c], n[0][c], n[1][c]);
+    }
+    if (o.splitTime.empty()) std::printf("\nBolme (kayit bazinda, test orani %.2f):\n", o.testRatio);
+    for (int c = 0; c < 3 && o.splitTime.empty(); ++c) {
         auto recs = recsOf[c];
         std::shuffle(recs.begin(), recs.end(), rng);
         if (recs.size() == 1) {
