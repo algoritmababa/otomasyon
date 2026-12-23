@@ -1,212 +1,248 @@
-# Object Tracking Benchmark Kriterleri
+# Tekli Nesne Takibi (SOT) Benchmark Kriterleri
 
-Bu doküman, nesne takibi (object tracking) performansını ölçecek bir benchmark tasarlanırken dikkat edilmesi gereken kriterleri özetler. Ağırlık çoklu nesne takibindedir (MOT); tekli nesne takibi (SOT) için farklar ayrıca belirtilmiştir.
+Bu doküman, tekli nesne takibi (Single Object Tracking, SOT) performansını ölçecek bir benchmark tasarlanırken dikkat edilmesi gereken kriterleri özetler.
 
-## Özet: en kritik 6 kural
+**Görev tanımı:** Hedef ilk karede bir kutu (veya maske) ile verilir; tracker sonraki karelerde yalnızca bu hedefi bulur. Hedefin sınıfı önceden bilinmeyebilir. Bu nedenle çoklu nesne takibine ait HOTA, MOTA, IDF1 ve IDSW bu benchmark'ın metrikleri değildir.
 
-1. **Tek metriğe güvenmeyin.** HOTA + IDF1 + MOTA'yı ve hız ölçümünü birlikte raporlayın.
-2. **Dedektör ile tracker'ı ayırın.** Tracker'ları karşılaştırırken hepsine aynı tespitleri (detection) verin.
-3. **Uçtan uca gecikmeyi ölçün.** Yalnızca ortalama FPS değil, p95/p99 gecikmeyi de raporlayın.
-4. **Veriyi video/sahne bazında bölün.** Aynı videonun kareleri hem eğitimde hem testte olmamalı.
-5. **Sonuçları senaryoya göre kırın.** Ortalama skor, örtüşme veya düşük ışıktaki çöküşü gizler.
-6. **Parametreleri test setinde ayarlamayın.** Ayar yalnızca doğrulama (validation) setinde yapılır.
+## Özet: en kritik 7 kural
+
+1. **Tek metriğe güvenmeyin.** Success AUC, normalized precision ve hedef kaybını birlikte raporlayın.
+2. **Protokolü sabitleyin.** Tek başlatmalı ve yeniden başlatmalı sonuçlar birbiriyle karşılaştırılamaz.
+3. **Başlatma hassasiyetini ölçün.** Gerçek kullanımda ilk kutu kusursuz olmaz.
+4. **Hedefin görünmediği kareleri ayrı değerlendirin.** Tracker "hedef yok" diyebiliyor mu?
+5. **Gecikmeyi hedef donanımda ölçün.** Ortalama FPS'in yanında p95/p99 gecikmeyi verin.
+6. **Veriyi video bazında bölün,** mümkünse testte eğitimde görülmemiş nesne sınıfları bulundurun.
+7. **Parametreleri test setinde ayarlamayın.** Ayar yalnızca doğrulama setinde yapılır.
 
 ## 1. Kapsamı tanımlayın
 
-Metrik ve veri seçimi bu soruların cevabına bağlıdır:
-
 | Soru | Neden önemli |
 |---|---|
-| Tek nesne mi, çok nesne mi? | SOT ve MOT farklı metrikler ve protokoller kullanır |
-| Online mı, offline mı? | Offline yöntemler gelecekteki kareleri görür; online yöntemlerle aynı tabloda yarıştırılmamalı |
-| Kamera sabit mi, hareketli mi? | Hareketli kamerada kamera hareketi telafisi (CMC) belirleyici olabilir |
-| Tek kamera mı, çoklu kamera mı? | Çoklu kamerada kameralar arası kimlik eşleme de ölçülmeli |
-| Çıktı kutu mu, maske mi, 3B mi? | Benzerlik ölçütü değişir (kutu IoU, maske IoU, 3B IoU veya merkez mesafesi) |
-| Hangi hata daha pahalı? | Sayımda kimlik değişimi, güvenlikte kaçırma, kontrol sistemlerinde gecikme öne çıkar |
+| Kısa süreli mi, uzun süreli mi? | Uzun sürelide hedef kaybolup dönebilir; yokluk tespiti ve yeniden yakalama gerekir |
+| Hedef sınıfı belli mi, rastgele mi? | Rastgele hedefte görülmemiş sınıflara genelleme ölçülmeli |
+| İlk kutu nereden geliyor? | Operatör veya dedektör kutusu, elle yapılmış etiketten daha gürültülüdür |
+| Çıktı kutu mu, döndürülmüş kutu mu, maske mi? | IoU hesabı ve etiketleme maliyeti değişir |
+| Kamera sabit mi, hareketli mi? | Ani kamera hareketi hedefi arama bölgesinin dışına çıkarabilir |
+| Çıktı bir kontrol döngüsüne mi giriyor (gimbal, robot, drone)? | Gecikme, merkez hatası ve titreme IoU'dan daha belirleyici olabilir |
 
 ## 2. Doğruluk metrikleri
 
-### 2.1 Çoklu nesne takibi (MOT)
+### 2.1 Temel metrikler
 
 | Metrik | Ne ölçer | Dikkat edilecek nokta |
 |---|---|---|
-| **HOTA** | Tespit ve ilişkilendirmeyi dengeli ölçer | Ana metrik olarak önerilir; DetA ve AssA ile birlikte verin |
-| **DetA / AssA** | Tespit / ilişkilendirme kalitesi | Sorunun dedektörde mi, tracker'da mı olduğunu gösterir |
-| **IDF1** | Kimliğin video boyunca korunması | Uzun süreli takipte önemlidir |
-| **MOTA** | FP, FN ve kimlik değişimlerinin toplamı | Tespit kalitesi baskındır; negatif olabilir |
-| **IDSW** | Kimlik değişimi sayısı | Ham sayı yanıltıcıdır: az nesne bulan tracker az IDSW üretir. Recall ile birlikte okuyun |
-| **Frag** | İzin kesilip yeniden başlaması | Kesintisiz iz gereken uygulamalarda önemlidir |
-| **MT / ML** | Ömrünün ≥%80'i / ≤%20'si takip edilen nesneler | Kimliğin korunup korunmadığını göstermez |
-| **FP / FN** | Yanlış alarm / kaçırma | Hata maliyeti asimetrikse ayrı raporlayın |
-
-Temel formüller:
+| **Success AUC** | IoU eşikleri (0–1) boyunca başarı oranının eğri altı alanı | Ana metrik olarak önerilir |
+| **AO** | Tüm karelerdeki ortalama IoU | Success AUC'ye çok yakındır; ikisini bağımsız kanıt saymayın |
+| **SR@0.5 / SR@0.75** | IoU'su eşiği aşan karelerin oranı | 0.75, kutunun ne kadar sıkı oturduğunu gösterir |
+| **Precision (P@20px)** | Merkez hatası 20 pikselin altında olan karelerin oranı | Çözünürlüğe ve nesne boyutuna bağlıdır; tek başına kullanmayın |
+| **Normalized Precision** | Hedef boyutuna göre normalize edilmiş merkez hatası | Farklı boyut ve çözünürlükleri karşılaştırırken tercih edin |
 
 ```text
-MOTA   = 1 - (FN + FP + IDSW) / GT
-IDF1   = 2·IDTP / (2·IDTP + IDFP + IDFN)
-HOTA_α = sqrt(DetA_α · AssA_α)
-HOTA   = HOTA_α değerlerinin ortalaması (α = 0.05, 0.10, ..., 0.95)
+IoU_t   = |Tahmin_t ∩ Gerçek_t| / |Tahmin_t ∪ Gerçek_t|
+AO      = (1/N) · Σ IoU_t
+SR@τ    = (1/N) · |{t : IoU_t > τ}|
+Merkez hatası_t = ||c_tahmin - c_gerçek||₂
 ```
 
-### 2.2 Tekli nesne takibi (SOT)
+### 2.2 Dayanıklılık ve hedef kaybı
 
-- **Success (AUC):** IoU eşikleri boyunca başarı oranının eğri altı alanı.
-- **Precision / Normalized Precision:** Tahmin ve gerçek merkez arasındaki mesafe. Normalize sürüm, nesne boyutu ve çözünürlük farklarını azaltır.
-- **AO, SR@0.5, SR@0.75:** Ortalama örtüşme ve eşik bazlı başarı oranı.
-- **Robustness:** Hedefin ne sıklıkla kaybedildiği.
-- **Yeniden yakalama:** Hedef kadrajdan çıkıp döndüğünde bulunabiliyor mu, kaç karede?
-- **Protokol:** Tek başlatma (one-pass) ile kayıptan sonra yeniden başlatma sonuçları birbiriyle karşılaştırılamaz.
+Ortalama IoU, "hep biraz kayık" bir tracker ile "yarıya kadar kusursuz, sonra hedefi kaybeden" tracker'ı aynı gösterebilir. Bu yüzden ayrıca ölçün:
 
-### 2.3 Uygulamaya özel metrikler
+- **Kayıp oranı:** Hedefin kaybedildiği videoların oranı. Kaybı açıkça tanımlayın (ör. hedef görünürken art arda 10 karede IoU < 0.1).
+- **İlk kayba kadar geçen süre:** Kare veya saniye cinsinden.
+- **Accuracy / Robustness / EAO:** VOT kısa süreli protokolünün metrikleri. Yalnızca o protokolle hesaplandığında anlamlıdır.
+- **Yanlış hedefe geçiş:** Benzer bir nesneye kayma ile arka plana sürüklenmeyi (drift) ayrı sayın; çözümleri farklıdır.
 
-Standart metrikler iş hedefini doğrudan ölçmeyebilir. Gerekirse şunları ekleyin:
+### 2.3 Uzun süreli takip
 
-- Sayım hatası (çizgi geçişi, bölgedeki nesne sayısı)
-- Konum/hız tahmin hatası (piksel veya metre, RMSE)
-- Titreme (jitter): sabit nesnede kutunun kareler arası oynaması
-- İlk tespitten izin onaylanmasına kadar geçen süre
-- Örtüşme sonrası aynı kimlikle geri dönme oranı
+Hedefin kadrajdan çıktığı veya tamamen örtüldüğü videolarda:
 
-## 3. Hız ve kaynak kullanımı
+- **Tracking precision / recall / F-score:** Tracker'ın verdiği güven skoruna göre hesaplanır. Precision tahmin verilen, recall hedefin göründüğü kareler üzerinden ortalama IoU'dur.
+- **TPR / TNR:** Hedef varken doğru bulma / yokken doğru şekilde "yok" deme oranı.
+- **Yeniden yakalama oranı ve süresi:** Hedef geri döndüğünde kaç videoda, kaç karede bulunuyor?
+- **Güven skoru kalitesi:** Skor, takip bozulduğunda gerçekten düşüyor mu? Uygulamada alarm veya yeniden başlatma buna dayanır.
+
+### 2.4 Uygulamaya özel metrikler
+
+- Titreme (jitter): sabit hedefte merkez ve boyutun kareler arası oynaması
+- Merkez hatasının p95 değeri ve en büyük değeri
+- Boyut/ölçek tahmin hatası
+- Hedefin güvenli bölge içinde (ör. gimbal görüş alanı) tutulduğu sürenin oranı
+
+## 3. Değerlendirme protokolü
+
+### 3.1 Çalıştırma biçimi
+
+| Protokol | Nasıl çalışır | Ne zaman |
+|---|---|---|
+| **Tek başlatma (OPE)** | İlk karede başlatılır, sona kadar müdahale edilmez | Varsayılan seçim; gerçek kullanıma yakın |
+| **Kayıptan sonra yeniden başlatma** | Kayıpta gerçek kutuyla yeniden başlatılır | Videonun tamamından yararlanmak için |
+| **Çoklu başlangıç noktası** | Aynı video farklı karelerden başlatılır | Başlangıç karesine bağımlılığı azaltmak için |
+
+OPE'de erken kayıp tüm videonun skorunu düşürür. Bu yüzden OPE'yi çoklu başlangıçla desteklemek iyi bir tercihtir.
+
+### 3.2 Başlatma hassasiyeti
+
+İlk kutuyu kontrollü biçimde bozup skor düşüşünü raporlayın:
+
+- Merkezi hedef boyutunun ±%10 ve ±%20'si kadar kaydırma
+- Boyutu 0.8× ve 1.2× ölçekleme
+- Gerçek sistemde kullanılacak dedektörün kutusuyla başlatma
+
+### 3.3 Önceden yazılı hale getirilecek kurallar
+
+- İlk kare skora dahil mi? Kutu verildiği için dışarıda bırakılması önerilir.
+- Hedefin görünmediği kareler nasıl sayılıyor? Konum metriklerinden çıkarıp yokluk metrikleriyle ayrıca değerlendirin.
+- Tahmin üretilmeyen kareler: hedef görünüyorsa IoU = 0 sayın, kareyi atlamayın.
+- Ortalama nasıl alınıyor? Önce video içinde, sonra videolar arasında ortalama almak uzun videoların baskınlığını önler.
+- Tracker gelecekteki kareleri göremez ve ilk kare dışında gerçek etiket kullanamaz.
+- Parametreler tüm videolarda aynıdır; video bazında ayar yapılmaz.
+
+Metrikleri baştan yazmak yerine yerleşik araçları kullanın: [GOT-10k toolkit](https://github.com/got-10k/toolkit), [VOT toolkit](https://github.com/votchallenge/toolkit) veya [PyTracking](https://github.com/visionml/pytracking).
+
+## 4. Hız ve kaynak kullanımı
 
 | Ölçüm | Nasıl raporlanmalı |
 |---|---|
-| **Gecikme** | Kare başına ortalama, p50, p95, p99 (ms) |
-| **İşleme hızı (FPS)** | Batch boyutuyla birlikte. Batch > 1 FPS'i artırır ama gerçek zamanlı gecikmeyi temsil etmez |
-| **Aşama kırılımı** | Decode, ön işleme, tespit, ReID, ilişkilendirme, son işleme |
-| **Bellek** | Tepe RAM ve VRAM; uzun çalışmada artış (sızıntı) |
-| **CPU/GPU kullanımı, güç** | Özellikle uç (edge) cihazlarda |
-| **Ölçeklenme** | Nesne sayısına göre gecikme (ör. 10, 50, 100, 200 nesne) |
+| **Kare başına gecikme** | Ortalama, p50, p95, p99 (ms); batch = 1 |
+| **Başlatma süresi** | İlk kare ayrı verilir; şablon çıkarma veya çevrimiçi eğitim uzun sürebilir |
+| **Aşama kırılımı** | Decode, kırpma/ön işleme, model, son işleme, şablon/model güncelleme |
+| **Bellek** | Tepe RAM ve VRAM; uzun videoda artış |
+| **Model maliyeti** | Parametre sayısı ve FLOPs; gecikme ölçümünün yerine geçmez |
+| **Güç ve ısı** | Uç (edge) cihazlarda, uzun süreli çalışmada |
 
-Ölçüm kuralları:
+- Isınma (warm-up) çalıştırmalarını ölçüme katmayın.
+- GPU'da zamanlayıcıyı okumadan önce senkronize edin (ör. `torch.cuda.synchronize()`).
+- Çevrimiçi güncelleme yapan tracker'larda bazı kareler çok daha yavaştır; ortalama FPS bunu gizler.
+- **Gerçek zamanlı testi ayrıca yapın:** Tracker yetişemediğinde aradaki kareler atlansın ve o anın gerçek konumu son üretilen tahminle karşılaştırılsın. Yavaş tracker'da hedef kareler arasında daha çok yer değiştirir, dolayısıyla doğruluk da düşer.
 
-- Isınma (warm-up) karelerini ölçüme katmayın.
-- GPU'da asenkron çalışma nedeniyle zamanlayıcıyı okumadan önce senkronize edin (ör. `torch.cuda.synchronize()`).
-- "Yalnızca tracker" ve "uçtan uca" süreleri ayrı verin. Yalnızca tracker FPS'i, sistem hızı gibi sunulmamalı.
-- Ölçümü hedef donanımda yapın; uç cihazda ısınma kaynaklı yavaşlamayı görmek için yeterince uzun çalıştırın.
-- Gerçek zamanlı sistemde işlem yetişmediğinde **kare atlamayı simüle edin**. Tüm kareleri bekleyerek işleyen test, yavaş yöntemleri olduğundan iyi gösterir.
+## 5. Veri seti
 
-## 4. Veri seti
+### 5.1 Kapsanması gereken zorluklar
 
-### 4.1 Kapsanması gereken senaryolar
+Her videoyu, mümkünse her kareyi, şu özelliklerle etiketleyin:
 
-Her videoyu aşağıdaki özelliklerle etiketleyin ki sonuçlar kırılabilsin:
-
-- Kısmi ve tam örtüşme (süreleriyle birlikte)
-- Kalabalık / yüksek nesne yoğunluğu
-- Birbirine benzeyen nesneler
-- Hızlı veya doğrusal olmayan hareket, hareket bulanıklığı
-- Küçük nesneler, ölçek ve görünüm değişimi
-- Kadrajdan çıkıp geri girme
+- Kısmi ve tam örtüşme (süresiyle birlikte)
+- Kadrajdan çıkma ve geri girme
+- **Benzer nesneler (distractor)**
+- Hızlı hareket ve hareket bulanıklığı
+- Ölçek ve en-boy oranı değişimi
+- Şekil değiştirme, dönme, bakış açısı değişimi
+- Küçük hedef (piksel alanıyla tanımlı)
 - Işık değişimi, gece, yağmur, sis
-- Kamera hareketi ve titreşimi
-- Düşük FPS, sıkıştırma bozulması, eksik kare
-- **Hiç nesne olmayan sahneler** (yanlış alarmı ölçmek için)
+- Karmaşık veya hedefe benzeyen arka plan
+- Kamera hareketi, düşük FPS, sıkıştırma bozulması
 
-### 4.2 Veri bölme ve temsil
+### 5.2 Veri bölme ve temsil
 
-- Bölmeyi video, tercihen sahne/kamera bazında yapın; ardışık kareler neredeyse aynıdır ve veri sızıntısı yaratır.
-- Kullanılan dedektör ve ReID modellerinin eğitim verisinde test videolarının bulunmadığını kontrol edin.
-- Toplam kare sayısı yerine **farklı video ve iz (track) sayısına** önem verin.
-- Test verisi üretim ortamını (kamera açısı, çözünürlük, FPS, nesne sınıfları) temsil etmeli.
+- Bölmeyi video, tercihen kaynak/sahne bazında yapın; aynı kaydın parçaları iki tarafa düşmemeli.
+- Hedef sınıfı önceden belli değilse testte eğitimde bulunmayan sınıflar kullanın.
+- Hazır ağırlıkların hangi veri setleriyle eğitildiğini ve test videolarıyla çakışmadığını kontrol edin.
+- Az sayıda uzun video yerine **çok sayıda ve çeşitli video** tercih edin; uzun süreli takip için ayrı bir alt küme ayırın.
+- Video süresi, FPS, çözünürlük ve hedef boyutu dağılımı üretim ortamını temsil etmeli.
 
-### 4.3 Etiket kalitesi
+### 5.3 Etiket kalitesi
 
-- Kimlikler örtüşme sonrasında da tutarlı olmalı; en sık yapılan etiketleme hatalarından biri budur.
-- Şunlar için yazılı kural koyun: örtüşen nesnenin kutusu (görünen kısım mı, tamamı mı), kadraj kenarı, minimum nesne boyutu, geri dönen nesnenin kimliği.
-- Belirsiz bölgeleri "ignore" olarak işaretleyin; buralardaki tahminler FP sayılmamalı.
-- Verinin bir kısmını iki kişiye etiketletip uyumu ölçün. Bu, erişilebilecek skorun pratik tavanını da gösterir.
+- Her kare için en az: kutu, "hedef yok" ve "örtülü" bayrakları.
+- Yazılı kural koyun: örtüşmede kutu görünen kısmı mı, tamamını mı kapsar? Uzantılar (kuyruk, anten, taşınan eşya) dahil mi?
+- Seyrek etiketleyip ara kareleri enterpolasyonla dolduruyorsanız hızlı hareketli bölümleri elle kontrol edin.
+- Bir kısmı iki kişiye etiketletip aralarındaki IoU'yu ölçün. Küçük hedeflerde birkaç piksellik fark bile IoU'yu ciddi düşürür; bu değer pratik tavanı gösterir.
 
-### 4.4 Hazır veri setleri
+### 5.4 Hazır veri setleri
 
-| Veri seti | Tür | Öne çıkan yönü |
-|---|---|---|
-| MOT17 / MOT20 | MOT | Yaya takibi / çok kalabalık sahneler |
-| DanceTrack | MOT | Benzer görünüm, karmaşık hareket |
-| SportsMOT | MOT | Hızlı hareket eden sporcular |
-| KITTI, BDD100K | MOT | Sürüş sahneleri |
-| VisDrone | MOT / SOT | Drone görüntüsü, küçük nesneler |
-| LaSOT | SOT | Uzun videolar |
-| GOT-10k | SOT | Eğitim ve testte ayrık nesne sınıfları |
+| Veri seti | Öne çıkan yönü |
+|---|---|
+| **OTB100** | Klasik ve küçük; skorlar doygunluğa yaklaştığı için tek başına yetersiz |
+| **LaSOT** | Uzun videolar, hedefin kaybolduğu kareler |
+| **GOT-10k** | Eğitim ve testte ayrık sınıflar; test sonuçları sunucu üzerinden hesaplanır |
+| **TrackingNet** | Büyük ölçekli, gerçek ortam videoları; test sonuçları sunucu üzerinden hesaplanır |
+| **UAV123 / UAV20L** | Havadan çekim / uzun süreli havadan takip |
+| **NfS** | Yüksek kare hızlı videolar, hızlı hareket |
+| **VOT** | Her yıl yenilenen yarışma; kendine özgü protokol |
 
-Bunlar literatürle karşılaştırma için faydalıdır, ancak kendi ortamınızdan toplanmış bir test setinin yerini tutmaz. Kullanmadan önce lisansları, özellikle ticari kullanım koşullarını kontrol edin.
+Başlangıç önerisi: **LaSOT + GOT-10k + kendi ortamınızdan toplanmış test seti.** Hazır setler literatürle karşılaştırma sağlar, kendi verinizin yerini tutmaz. Lisansları, özellikle ticari kullanım koşullarını kontrol edin.
 
-## 5. Adil karşılaştırma
+## 6. Adil karşılaştırma
 
-- **Dedektör:** İki ayrı deney yapın: (a) tüm tracker'lar için ortak, diske kaydedilmiş tespitler; (b) uçtan uca sistem. İsteğe bağlı olarak gerçek etiket kutularını girdi verin; bu, ilişkilendirmeyi tespit hatasından büyük ölçüde yalıtır.
-- **Girdi:** Aynı çözünürlük, FPS ve ön işleme.
-- **Ayar bütçesi:** Her yönteme benzer parametre arama hakkı tanıyın. Kendi yönteminizi ayarlayıp rakibi varsayılan değerlerle çalıştırmak adil değildir.
-- **Ek veri:** Harici eğitim verisi kullanan yöntemleri açıkça işaretleyin.
-- **Son işleme:** İz enterpolasyonu gelecekteki kareleri kullanır; online sonuçlarda kapatın veya ayrı raporlayın.
-- **Baseline:** Basit bir referans ekleyin (ör. SORT veya ByteTrack). Karmaşık yöntemin gerçekten değer katıp katmadığını gösterir.
-
-## 6. Değerlendirme protokolü
-
-Önceden sabitleyip yazılı hale getirin:
-
-- IoU eşiği (MOTA/IDF1 için yaygın değer 0.5) ve eşleştirme yöntemi
-- Güven (confidence) eşiği ve nasıl seçildiği
-- Sınıf yönetimi: sınıf bazında mı, sınıftan bağımsız mı; ortalama nasıl alınıyor
-- Ignore bölgeleri ve minimum nesne boyutu
-- Videoların birleştirilmesi: video ortalaması ile tüm veri üzerinden toplam hesap farklı sonuç verir
-
-Metrikleri sıfırdan yazmak yerine [TrackEval](https://github.com/JonathonLuiten/TrackEval) gibi yerleşik bir araç kullanın; küçük uygulama farkları skorları değiştirir.
+- **Aynı başlatma:** Tüm yöntemlere birebir aynı ilk kutu verilir (bozulmuş kutular dahil).
+- **Eğitim verisi:** Ek veri kullanan yöntemleri işaretleyin. GOT-10k'nın kendi protokolü yalnızca kendi eğitim setinin kullanılmasını ister.
+- **Model boyutu ve girdi çözünürlüğü:** Arama bölgesi boyutu ile backbone'u tabloda belirtin; benzer hızdaki modelleri karşılaştırın.
+- **Ayar bütçesi:** Her yönteme benzer parametre arama hakkı tanıyın.
+- **Baseline:** Farklı aileler ekleyin; ör. CSRT veya KCF (klasik), SiamFC (Siamese), OSTrack (transformer).
+- **Alt sınır kontrolü:** İlk kutuyu hiç hareket ettirmeyen "sabit kutu" yöntemini de çalıştırın. Skoru yüksekse veri seti fazla kolaydır.
 
 ## 7. İstatistiksel güvenilirlik
 
-- Bağımsız örnek birimi kare değil **videodur**. Güven aralığını videolar üzerinden bootstrap ile hesaplayın.
-- İki yöntemi aynı videolarda eşleştirilmiş olarak karşılaştırın; güven aralığı sıfırı içeren farkı "iyileşme" diye sunmayın.
-- Rastgelelik içeren (ör. eğitilen) bileşenlerde birden fazla seed ile ortalama ± standart sapma verin.
-- Hız ölçümlerini tekrarlayın ve değişkenliği raporlayın.
-- Ortalamanın yanında en kötü videoları da listeleyin.
+- Bağımsız örnek birimi kare değil **videodur**; güven aralığını videolar üzerinden bootstrap ile hesaplayın.
+- Yöntemleri aynı videolarda eşleştirilmiş olarak karşılaştırın; güven aralığı sıfırı içeren farkı "iyileşme" diye sunmayın.
+- Rastgelelik içeren tracker'ları (ör. çevrimiçi eğitim yapanları) birden fazla kez çalıştırıp ortalama ± standart sapma verin.
+- Ortalamanın yanında en kötü videoları listeleyip kayıp nedenini inceleyin.
 
 ## 8. Dayanıklılık testleri
 
-Temiz veriye kontrollü bozulma ekleyip skorun ne kadar düştüğünü ölçün:
+Temiz veriye kontrollü bozulma ekleyip skor düşüşünü ölçün:
 
 - FPS düşürme (ör. 30 → 15 → 5) ve rastgele kare kaybı
 - Çözünürlük düşürme, gürültü, bulanıklık, sıkıştırma
-- Tespitleri rastgele silme, kutuları kaydırma, sahte tespit ekleme
-- Uzun süreli çalışma: bellek artışı, kimlik sayısının büyümesi, gecikmenin zamanla değişimi
+- Hedefin üzerine yapay örtü ekleme (farklı oran ve süreler)
+- Ani kamera sıçraması (görüntüyü birkaç kare kaydırma)
+- Uzun çalışma: şablon güncellemenin zamanla hedeften sapması, bellek artışı
 
 ## 9. Tekrarlanabilirlik
 
 Her sonuçla birlikte kaydedin:
 
-- Kod commit'i, model ağırlıklarının sürümü/hash'i, yapılandırma dosyası
-- Veri seti sürümü ve bölme listesi
+- Kod commit'i, model ağırlıklarının hash'i, yapılandırma dosyası
+- Veri seti sürümü, video listesi, kullanılan ilk kutular
 - Donanım, sürücü, kütüphane sürümleri, hassasiyet (FP32/FP16/INT8)
 - Seed değerleri
-- **Ham tracker çıktıları:** metrik değişirse yeniden çalıştırmadan hesaplama yapılabilir
+- **Kare bazında ham çıktı:** kutu, güven skoru ve süre
 
 ## 10. Örnek rapor şablonu
 
-**Genel sonuç** (ortak tespitler, online)
+**Genel sonuç** (OPE, batch = 1)
 
-| Yöntem | HOTA ↑ | DetA ↑ | AssA ↑ | IDF1 ↑ | MOTA ↑ | IDSW ↓ | Uçtan uca p95 (ms) ↓ | Tepe VRAM ↓ |
-|---|---|---|---|---|---|---|---|---|
-| Baseline | | | | | | | | |
-| Aday A | | | | | | | | |
+| Yöntem | Success AUC ↑ | Norm. Prec. ↑ | SR@0.75 ↑ | Kayıp oranı ↓ | p95 gecikme (ms) ↓ | Tepe VRAM ↓ |
+|---|---|---|---|---|---|---|
+| Sabit kutu | | | | | | |
+| Baseline | | | | | | |
+| Aday A | | | | | | |
 
-**Senaryo kırılımı** (HOTA)
+**Zorluk kırılımı** (Success AUC)
 
-| Yöntem | Örtüşme | Kalabalık | Küçük nesne | Düşük ışık | Kamera hareketi |
+| Yöntem | Örtüşme | Benzer nesne | Hızlı hareket | Ölçek değişimi | Küçük hedef | Düşük ışık |
+|---|---|---|---|---|---|---|
+| Baseline | | | | | | |
+| Aday A | | | | | | |
+
+**Başlatma ve gerçek zaman etkisi** (Success AUC)
+
+| Yöntem | Temiz ilk kutu | ±%10 kayma | ±%20 kayma | Dedektör kutusu | Gerçek zamanlı (kare atlamalı) |
 |---|---|---|---|---|---|
 | Baseline | | | | | |
 | Aday A | | | | | |
 
-Karar verirken tek bir ağırlıklı skor yerine önce **zorunlu eşikleri** uygulayın (ör. hedef donanımda p95 gecikme kare süresinin altında: 30 FPS için yaklaşık 33 ms), kalan adayları ana metriğe göre sıralayın.
+**Uzun süreli alt küme**
+
+| Yöntem | F-score ↑ | TPR ↑ | TNR ↑ | Yeniden yakalama oranı ↑ | Yeniden yakalama süresi ↓ |
+|---|---|---|---|---|---|
+| Baseline | | | | | |
+| Aday A | | | | | |
+
+Karar verirken önce **zorunlu eşikleri** uygulayın (ör. hedef donanımda p95 gecikme kare süresinin altında: 30 FPS için yaklaşık 33 ms), kalan adayları Success AUC ve kayıp oranına göre sıralayın.
 
 ## 11. Kontrol listesi
 
-- [ ] Görev türü, online/offline ayrımı ve hedef donanım tanımlı
+- [ ] Kısa/uzun süreli ayrımı, hedef türü ve hedef donanım tanımlı
 - [ ] Ana metrik ve kabul eşikleri deneylerden **önce** belirlendi
-- [ ] Bölme video/sahne bazında, sızıntı kontrolü yapıldı
-- [ ] Zor senaryolar ve nesnesiz sahneler mevcut ve etiketli
-- [ ] Etiketleme kuralları yazılı, kalite kontrolü yapıldı
-- [ ] Tracker'lar ortak tespitlerle karşılaştırıldı
-- [ ] Parametreler yalnızca doğrulama setinde ayarlandı
-- [ ] Basit bir baseline dahil edildi
-- [ ] Uçtan uca gecikme p95/p99 ile raporlandı
-- [ ] Senaryo kırılımı ve güven aralıkları verildi
-- [ ] Yapılandırma, sürümler ve ham çıktılar saklandı
+- [ ] Protokol (OPE / yeniden başlatma) sabit ve yazılı
+- [ ] İlk kare, görünmeyen hedef ve eksik tahmin kuralları yazılı
+- [ ] "Kayıp" tanımı sayısal olarak verildi
+- [ ] Bölme video bazında, eğitim verisi çakışması kontrol edildi
+- [ ] Zorluk özellikleri ve "hedef yok" bayrakları etiketli
+- [ ] Bozulmuş ilk kutuyla başlatma testi yapıldı
+- [ ] Sabit kutu ve en az bir gerçek baseline dahil edildi
+- [ ] Gecikme batch = 1 ile p95/p99 olarak, başlatma süresi ayrı raporlandı
+- [ ] Gerçek zamanlı (kare atlamalı) test yapıldı
+- [ ] Zorluk kırılımı ve güven aralıkları verildi
+- [ ] Yapılandırma, ilk kutular ve ham çıktılar saklandı
