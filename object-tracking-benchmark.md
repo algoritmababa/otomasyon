@@ -32,6 +32,16 @@ IoU = iki kutunun ortak alanı / iki kutunun birlikte kapladığı toplam alan
 - **0** → kutular hiç değmiyor
 - Örnek: aynı boyuttaki kutu genişliğinin %10'u kadar yana kayarsa IoU yaklaşık 0,82; yarısı kadar kayarsa yaklaşık 0,33 olur.
 
+**Bu sayılar nereden geliyor?** Her iki kutunun alanına 100 diyelim. Tracker'ın kutusu genişliğinin %10'u kadar yana kayarsa:
+
+- **Ortak alan:** Kutunun %10'u dışarı taşar, geriye 100 − 10 = **90** kalır.
+- **Toplam alan:** İki kutunun alanı toplanır; ortak alan iki kez sayıldığı için bir kez çıkarılır: 100 + 100 − 90 = **110**.
+- **IoU** = 90 / 110 ≈ **0,82**
+
+Yarısı kadar kayarsa aynı hesapla ortak alan 50, toplam alan 100 + 100 − 50 = 150 olur: **IoU** = 50 / 150 ≈ **0,33**.
+
+Yani IoU, kayma miktarından daha hızlı düşer: %50 kaymada puan 0,50 değil, 0,33'tür. Çünkü kayma hem ortak alanı küçültür hem toplam alanı büyütür.
+
 ### Kullanılacak ölçümler
 
 | Ölçüm | Sade anlatımla | İyi olan |
