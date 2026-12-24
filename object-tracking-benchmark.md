@@ -54,6 +54,37 @@ Yani IoU, kayma miktarından daha hızlı düşer: %50 kaymada puan 0,50 değil,
 | **TNR** | Hedef görüntüde yokken tracker "yok" diyebiliyor mu, yoksa başka bir şeyi mi gösteriyor? | Yüksek |
 | **Gecikme** | Bir kareyi işlemek kaç milisaniye sürüyor? | Düşük |
 
+### Success AUC nasıl hesaplanır?
+
+IoU tek bir kareye puan verir. Success AUC ise bütün videoya tek bir not verir. Beş karelik bir videoda IoU değerleri şöyle olsun: **0,9 – 0,8 – 0,7 – 0,4 – 0,2**
+
+**1. adım:** Farklı barajlar koyup her birini karelerin yüzde kaçının geçtiğine bakarız:
+
+| Baraj (IoU eşiği) | Barajı geçen kareler | Başarı oranı |
+|---|---|---|
+| 0'dan büyük | 5 / 5 | %100 |
+| 0,25'ten büyük | 4 / 5 | %80 |
+| 0,50'den büyük | 3 / 5 | %60 |
+| 0,75'ten büyük | 2 / 5 | %40 (bu, SR@0.75'tir) |
+| 1'den büyük | 0 / 5 | %0 |
+
+**2. adım:** Başarı oranlarının ortalamasını alırız: (100 + 80 + 60 + 40 + 0) / 5 = %56, yani **0,56**.
+
+Baraj yükseldikçe başarı oranı düşer. Bu düşüş bir grafik olarak çizildiğinde eğrinin altında kalan alan Success AUC'dir (AUC: "eğri altındaki alan").
+
+**Neden ortalama IoU'ya yakın?** IoU'su 0,7 olan bir kare, 0,7'ye kadar olan bütün barajları, yani barajların %70'ini geçer. Dolayısıyla her kare nota kendi IoU'su kadar katkı yapar. Örnekte ortalama IoU (0,9 + 0,8 + 0,7 + 0,4 + 0,2) / 5 = **0,60**'tır. Yukarıda 0,56 bulmamızın nedeni yalnızca 5 baraj kullanmamızdır; 101 baraj kullanılırsa sonuç 0,59 olur.
+
+**SR@0.75'ten farkı ne?** SR@0.75 tek bir baraja, Success AUC bütün barajlara bakar. Bu yüzden notu aynı olan iki tracker farklı davranabilir:
+
+| | 10 karedeki IoU değerleri | Ortalama IoU (≈ Success AUC) | SR@0.75 |
+|---|---|---|---|
+| **Tracker A** | 10 karede 0,60 | 0,60 | %0 |
+| **Tracker B** | 6 karede 0,90; 4 karede 0,15 | 0,60 | %60 |
+
+A hedefi hep izler ama kutusu hiç sıkı oturmaz. B çoğu karede çok iyidir, kalanlarda hedefi neredeyse kaçırır.
+
+### Ölçümleri okurken
+
 "Kayıp" herkes için aynı anlama gelmelidir. Örnek tanım: hedef görünürken art arda 10 karede IoU'nun 0,1'in altında kalması.
 
 **Neden tek ölçüm yetmez?** Bir tracker hedefi hep biraz kayık gösterirken, diğeri videonun yarısında kusursuz çalışıp sonra hedefi tamamen kaybedebilir. İkisinin ortalama notu aynı çıkabilir, ama kullanımda çok farklı davranırlar.
