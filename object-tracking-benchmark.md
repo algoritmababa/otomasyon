@@ -1,55 +1,131 @@
-# Tekli Nesne Takibi (SOT) Benchmark Kriterleri
+# Tekli Nesne Takibi Benchmark Kriterleri
 
-Hedef ilk karede bir kutuyla verilir; tracker sonraki karelerde yalnızca bu hedefi bulur. Benchmark üç soruyu yanıtlamalı: **Ne kadar doğru? Hedefi ne zaman kaybediyor? Hedef donanımda yetişiyor mu?**
+Bu doküman, görüntü işleme bilgisi olmayan okurlar için yazılmıştır. Teknik terimler ilk geçtikleri yerde açıklanır; sonda kısa bir sözlük vardır.
 
-## 1. Metrikler
+## 1. Önce temel kavramlar
 
-| Metrik | Ne ölçer |
+**Nesne takibi nedir?** Bir videoda seçilen nesneyi kare kare izlemektir. Kalabalıkta bir arkadaşınızı gözünüzle takip etmek gibi: önüne biri geçebilir, uzaklaşabilir veya ona benzeyen biriyle karışabilir. Bu işi yapan yazılıma **tracker (takipçi)** denir.
+
+**Tekli takip (SOT) ne demek?** Yalnızca bir hedef vardır. İlk karede hedefin etrafına bir kutu çizip "bunu takip et" deriz; tracker sonraki her karede kutuyu kendisi çizer.
+
+**Kare ve FPS nedir?** Video, art arda gösterilen fotoğraflardan oluşur; her birine kare denir. FPS, saniyedeki kare sayısıdır. 30 FPS'lik bir videoda tracker'ın her kare için yaklaşık 33 milisaniyesi vardır.
+
+**Benchmark nedir?** Farklı tracker'ları aynı koşullarda sınava sokmaktır. Aynı sorular, aynı süre, aynı puanlama. Bu sınav üç soruyu yanıtlamalıdır:
+
+1. Hedefi **ne kadar doğru** gösteriyor?
+2. Hedefi **ne zaman kaybediyor**?
+3. Kullanılacak cihazda **yeterince hızlı mı**?
+
+**Doğru cevabı nereden biliyoruz?** Test videolarında hedefin gerçek yeri insanlar tarafından önceden işaretlenir. Buna **gerçek etiket** denir ve sınavın cevap anahtarıdır.
+
+## 2. Neyi ölçüyoruz?
+
+### Kutular ne kadar örtüşüyor? (IoU)
+
+Çoğu ölçümün temeli budur. Tracker'ın kutusu ile gerçek kutu üst üste konur:
+
+```text
+IoU = iki kutunun ortak alanı / iki kutunun birlikte kapladığı toplam alan
+```
+
+- **1** → kutular birebir aynı
+- **0** → kutular hiç değmiyor
+- Örnek: aynı boyuttaki kutu genişliğinin %10'u kadar yana kayarsa IoU yaklaşık 0,82; yarısı kadar kayarsa yaklaşık 0,33 olur.
+
+### Kullanılacak ölçümler
+
+| Ölçüm | Sade anlatımla | İyi olan |
+|---|---|---|
+| **Success AUC** (ana ölçüm) | Kutuların video boyunca genel örtüşme notu; ortalama IoU'ya çok yakındır | Yüksek |
+| **Normalized Precision** | Kutunun merkezi hedefin merkezine ne kadar yakın? Hedefin büyüklüğü hesaba katılır | Yüksek |
+| **SR@0.75** | Karelerin yüzde kaçında kutu hedefe sıkıca oturmuş (IoU > 0,75)? | Yüksek |
+| **Kayıp oranı** | Videoların yüzde kaçında hedef tamamen kaybedildi? | Düşük |
+| **Yeniden yakalama** | Hedef kaybolup geri geldiğinde bulunabildi mi, ne kadar sürede? | Sık ve hızlı |
+| **TNR** | Hedef görüntüde yokken tracker "yok" diyebiliyor mu, yoksa başka bir şeyi mi gösteriyor? | Yüksek |
+| **Gecikme** | Bir kareyi işlemek kaç milisaniye sürüyor? | Düşük |
+
+"Kayıp" herkes için aynı anlama gelmelidir. Örnek tanım: hedef görünürken art arda 10 karede IoU'nun 0,1'in altında kalması.
+
+**Neden tek ölçüm yetmez?** Bir tracker hedefi hep biraz kayık gösterirken, diğeri videonun yarısında kusursuz çalışıp sonra hedefi tamamen kaybedebilir. İkisinin ortalama notu aynı çıkabilir, ama kullanımda çok farklı davranırlar.
+
+**Neden ortalama hız yetmez?** 100 karenin 90'ı 10 ms, 10'u 100 ms sürsün. Ortalama 19 ms'dir ve iyi görünür; oysa her on kareden biri takılmaktadır. Bu yüzden **p95** değerine de bakılır: karelerin %95'i bu sürede veya daha kısa sürede işlenir. Bu örnekte p95 100 ms'dir ve sorunu gösterir.
+
+## 3. Hangi videolarla test etmeli?
+
+Kolay videolarda her tracker başarılı görünür. Sınavda şu zor durumlar da olmalıdır:
+
+| Zorluk | Örnek |
 |---|---|
-| **Success AUC** (ana metrik) | Tüm IoU eşikleri boyunca başarı oranı |
-| **Normalized Precision** | Hedef boyutuna göre normalize edilmiş merkez hatası |
-| **SR@0.75** | Kutunun hedefe ne kadar sıkı oturduğu |
-| **Kayıp oranı** | Hedefin kaybedildiği videoların oranı (ör. hedef görünürken art arda 10 karede IoU < 0.1) |
-| **Yeniden yakalama** | Kaybolup dönen hedefin bulunma oranı ve süresi |
-| **TNR** | Hedef yokken doğru şekilde "yok" deme oranı |
-| **Gecikme (p50 / p95)** | Kare başına süre, batch = 1 |
+| Örtüşme | Hedefin önüne ağaç veya başka biri geçiyor |
+| Kadrajdan çıkma | Hedef görüntüden çıkıp geri geliyor |
+| Benzer nesneler | Aynı renk ve modelde iki araç yan yana |
+| Hızlı hareket | Hedef bulanık görünüyor |
+| Boyut değişimi | Hedef kameraya yaklaşıyor veya uzaklaşıyor |
+| Küçük hedef | Hedef görüntüde birkaç pikselden ibaret |
+| Zor ışık | Gece, gölge veya karşıdan gelen güneş |
+| Kamera hareketi | Kamera sallanıyor veya dönüyor |
 
-Ortalama FPS tek başına yetmez: ara sıra yaşanan yavaşlamaları gizler.
+Dikkat edilecekler:
 
-## 2. Test verisi
+- **Soruları önceden göstermeyin.** Tracker'ın geliştirilmesinde kullanılan videolar testte kullanılmamalı. Aynı videonun farklı kareleri de neredeyse aynı görüntüdür; videoyu ikiye bölmek yetmez, ayrı videolar kullanın.
+- **Cevap anahtarı doğru olsun.** Hedefin bir kısmı gizliyken kutunun neyi kapsayacağı gibi kuralları yazılı hale getirin. Hedefin görünmediği kareleri de işaretleyin.
+- **Kendi videolarınızı kullanın.** LaSOT ve GOT-10k gibi hazır video koleksiyonları başkalarının sonuçlarıyla karşılaştırma sağlar. Asıl kararı ise kendi kamera ve ortamınızdan gelen videolar vermelidir.
 
-- **Zorluklar:** örtüşme, kadrajdan çıkma, benzer nesneler, hızlı hareket, ölçek değişimi, küçük hedef, düşük ışık, kamera hareketi. Videoları bunlara göre etiketleyin.
-- **Bölme:** video veya sahne bazında yapın; aynı kaydın kareleri hem eğitimde hem testte olmasın.
-- **Etiket:** her karede kutu ve "hedef yok" bilgisi bulunsun. Örtüşmede kutunun neyi kapsadığını yazılı kurala bağlayın.
-- **Kaynak:** LaSOT ve GOT-10k literatürle karşılaştırma sağlar; asıl kararı kendi ortamınızdan toplanmış videolarla verin.
+## 4. Sınavın kuralları
 
-## 3. Protokol
+| Kural | Neden |
+|---|---|
+| Herkese aynı ilk kutuyu verin | Kimse avantajlı başlamasın |
+| Başladıktan sonra yardım etmeyin | Gerçek kullanımda da düzelten biri olmayabilir |
+| İlk kareyi puana katmayın | O karenin cevabını zaten siz verdiniz |
+| Hedef görünürken cevap yoksa 0 puan verin | Zor karede susmak avantaj olmasın |
+| Hedefin görünmediği kareleri TNR ile ayrı puanlayın | O karelerde doğru cevap "yok"tur |
+| Önce her videonun notunu, sonra genel ortalamayı alın | Uzun bir video sonucu tek başına belirlemesin |
+| Ayarları test videolarına bakarak değiştirmeyin | Bu, soruları görüp cevap ezberlemektir; ayar için ayrı videolar kullanın |
 
-- İlk karede başlatın, sona kadar müdahale etmeyin (OPE). İlk kareyi skora katmayın.
-- Tüm yöntemlere aynı ilk kutuyu verin.
-- Hedef görünürken tahmin yoksa IoU = 0 sayın. Hedefin görünmediği kareleri TNR ile ayrı değerlendirin.
-- Skoru önce video içinde, sonra videolar arasında ortalayın.
-- Parametreleri yalnızca doğrulama setinde ayarlayın ve tüm videolarda sabit tutun.
-- Basit bir baseline ekleyin (ör. CSRT) ve hiç hareket etmeyen "sabit kutu" ile alt sınırı görün.
+**Karşılaştırma noktası ekleyin.** Bir sonucun iyi olup olmadığı ancak kıyasla anlaşılır:
 
-## 4. Gerçek kullanım testleri
+- **Sabit kutu:** İlk kutuyu hiç oynatmaz. Bu bile yüksek puan alıyorsa sınav fazla kolaydır.
+- **Baseline (referans yöntem):** CSRT gibi bilinen, basit bir tracker. Yeni yöntem bunu geçemiyorsa ek karmaşıklığa değmez.
 
-- **Kusurlu başlatma:** ilk kutuyu ±%10 ve ±%20 kaydırın, ayrıca gerçek dedektör kutusuyla deneyin.
-- **Gerçek zaman:** tracker yetişemediğinde kareleri atlayın; yavaşlığın doğruluğa etkisi görünür.
-- **Bozulma:** düşük FPS, kare kaybı, bulanıklık ve sıkıştırma ekleyin.
+## 5. Gerçek hayata yakın testler
 
-Hızı hedef donanımda ölçün, ısınma karelerini saymayın, başlatma süresini ayrı verin.
+- **Kusurlu başlangıç:** Gerçekte ilk kutu tam yerinde çizilmez. Kutuyu bilerek %10 ve %20 kaydırıp sonucun ne kadar bozulduğuna bakın.
+- **Gerçek zaman:** Canlı görüntü tracker'ı beklemez. Tracker yetişemediğinde aradaki kareleri atlayın; yavaşlığın doğruluğu ne kadar düşürdüğü ortaya çıkar.
+- **Kötü görüntü:** Bulanıklık, düşük FPS, eksik kare ve düşük kaliteli video ile deneyin.
+- **Doğru cihaz:** Hızı, sistemin gerçekten çalışacağı cihazda ölçün. Güçlü bir bilgisayardaki sonuç küçük bir cihaz için geçerli değildir. Program ilk açıldığında yavaş olabileceği için ilk ölçümleri saymayın.
 
-## 5. Raporlama
+## 6. Sonuçları nasıl sunmalı?
 
-| Yöntem | Success AUC ↑ | Norm. Prec. ↑ | SR@0.75 ↑ | Kayıp oranı ↓ | p95 (ms) ↓ | Bellek ↓ |
+| Yöntem | Success AUC ↑ | Norm. Prec. ↑ | SR@0.75 ↑ | Kayıp oranı ↓ | p95 gecikme (ms) ↓ | Bellek ↓ |
 |---|---|---|---|---|---|---|
 | Sabit kutu | | | | | | |
 | Baseline | | | | | | |
-| Aday | | | | | | |
+| Yeni yöntem | | | | | | |
 
-- Success AUC'yi zorluk türüne göre ayrıca kırın ve en kötü videoları listeleyin.
-- Güven aralığını kareler değil **videolar** üzerinden hesaplayın.
-- Kod commit'ini, model sürümünü, donanımı ve kare bazında ham çıktıları saklayın.
+↑ yüksek olan iyi, ↓ düşük olan iyi.
 
-**Karar:** Önce zorunlu eşikleri uygulayın (ör. 30 FPS için p95 < 33 ms), kalanları Success AUC ve kayıp oranına göre sıralayın. Eşikleri deneylerden önce belirleyin.
+- **Sonuçları zorluk türüne göre de gösterin.** Genel notu iyi olan bir tracker gece görüntüsünde tamamen başarısız olabilir.
+- **En kötü videoları izleyin.** Hatanın nedenini sayılardan daha iyi anlatırlar.
+- **Küçük farklara hemen güvenmeyin.** Az sayıda videoda 1 puanlık fark şans eseri olabilir. Sonucu, farkın ne kadar kesin olduğunu gösteren **güven aralığıyla** verin ve bunu kare değil video sayısına göre hesaplayın.
+- **Koşulları kaydedin.** Yazılım sürümü, cihaz ve ayarlar yazılı olmalı ki test aynı şekilde tekrarlanabilsin.
+
+**Nasıl karar verilir?**
+
+1. Testten önce olmazsa olmazları belirleyin. Örnek: 30 FPS canlı video için p95 gecikme 33 ms'nin altında olmalı.
+2. Bu şartları sağlamayanları eleyin.
+3. Kalanları Success AUC ve kayıp oranına göre sıralayın.
+
+## Mini sözlük
+
+| Terim | Anlamı |
+|---|---|
+| **Tracker** | Hedefi video boyunca izleyen yazılım |
+| **Kutu (bounding box)** | Hedefin yerini gösteren dikdörtgen |
+| **Gerçek etiket (ground truth)** | İnsanların işaretlediği doğru konum; cevap anahtarı |
+| **IoU** | İki kutunun örtüşme oranı, 0 ile 1 arası |
+| **FPS** | Saniyedeki kare sayısı |
+| **Gecikme** | Bir karenin işlenme süresi |
+| **p95** | Karelerin %95'inin altında veya eşit kaldığı süre |
+| **Baseline** | Karşılaştırma için kullanılan referans yöntem |
+| **SOT** | Single Object Tracking, tekli nesne takibi |
