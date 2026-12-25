@@ -41,6 +41,9 @@ IoU = iki kutunun ortak alanı / iki kutunun birlikte kapladığı alan
 |---|---|---|
 | **Success AUC** (ana ölçüm) | Kutular set boyunca ortalama ne kadar örtüştü? Pratikte setteki IoU'ların ortalamasına çok yakındır | Yüksek |
 | **Normalized Precision** | Kutunun merkezi set boyunca hedefe ne kadar yakın kaldı? | Yüksek |
+| **Precision (kesinlik)** | Tracker'ın verdiği kutuların kaçı doğru? | Yüksek |
+| **Recall (duyarlılık)** | Hedefin göründüğü frame'lerin kaçında hedef doğru bulundu? | Yüksek |
+| **F1** | Precision ve recall birlikte ne kadar iyi? | Yüksek |
 | **Kayıp** | Hedef bu sette kaybedildi mi, kaçıncı frame'de? | Hayır |
 | **p95 gecikme** | Frame'lerin %95'i en fazla kaç milisaniyede işlendi? | Düşük |
 
@@ -48,7 +51,37 @@ Hedefin kaybolup geri geldiği setlerde iki soru daha sorulur: **Yeniden yakalan
 
 **Kayıp tanımı (örnek):** Hedef görünürken IoU'nun art arda 10 frame'de 0,1'in altında kalması. Kayıp, bu 10 frame'in ilkinde başlamış sayılır.
 
-### Örnek: 100 frame'lik bir set
+### Precision, recall ve F1
+
+Bir kutu, hedef görünürken IoU'su 0,5'ten büyükse **doğru** sayılır.
+
+```text
+Precision = doğru kutu sayısı / tracker'ın kutu verdiği frame sayısı
+Recall    = doğru kutu sayısı / hedefin göründüğü frame sayısı
+F1        = 2 × Precision × Recall / (Precision + Recall)
+```
+
+**Örnek:** 100 frame'lik bir sette hedef 80 frame'de görünüyor, 20 frame'de yok. Tracker 75 frame'de kutu veriyor:
+
+| Durum | Frame sayısı |
+|---|---|
+| Hedef var, kutu doğru | 60 |
+| Hedef var, kutu yanlış yerde | 5 |
+| Hedef var, tracker "yok" diyor | 15 |
+| Hedef yok, tracker yine de kutu veriyor | 10 |
+| Hedef yok, tracker "yok" diyor | 10 |
+
+- **Precision** = 60 / 75 = **0,80**
+- **Recall** = 60 / 80 = **0,75**
+- **F1** = 2 × 0,80 × 0,75 / (0,80 + 0,75) ≈ **0,77**
+
+Precision düşükse tracker olmayan veya yanlış yeri hedef sanıyordur; recall düşükse görünen hedefi kaçırıyordur. F1 ikisinden düşük olana yakın çıkar, yani biri kötüyse diğeri onu gizleyemez.
+
+**Ne zaman işe yarar?** Hedefin kaybolduğu setlerde ve "yok" diyebilen tracker'larda. Hedef her frame'de görünüyor ve tracker her frame'de kutu veriyorsa iki payda da eşit olur; precision, recall ve F1 aynı sayıyı verir.
+
+**Karıştırmayın:** Normalized Precision farklı bir ölçümdür; kutunun doğru olup olmadığına değil, merkezler arasındaki mesafeye bakar.
+
+### Örnek: hedefin kaybedildiği bir set
 
 | Frame | 1–60 | 61–70 | 71–100 |
 |---|---|---|---|
@@ -102,22 +135,24 @@ Dikkat edilecekler:
 - İlk frame'i nota katmayın; cevabı zaten verilmiştir.
 - Hedef görünürken tracker cevap vermezse o frame'in IoU'su 0 sayılır.
 - Hedefin görünmediği frame'leri Success AUC'ye katmayın, ayrı değerlendirin.
+- Hedefin görünmediği frame'lerde verilen kutular precision'ı düşürür; precision, recall ve F1 hesabında bu frame'leri çıkarmayın.
+- Precision, recall ve F1'i her set için ayrı hesaplayıp ortalamasını alın. Tracker bir sette hiç kutu vermediyse üçünü de 0 sayın.
 - Ayarları bütün setlerde aynı tutun.
 - Hızı, sistemin çalışacağı gerçek cihazda ölçün; dosyayı diskten okuma süresini katmayın.
 - Sistem canlı görüntüde çalışacaksa bir de gerçek zamanlı test yapın: tracker yetişemezse aradaki frame'ler atlansın.
 
 ## 7. Rapor ve karar
 
-| Yöntem | Success AUC ↑ | Norm. Precision ↑ | Kayıp olan set ↓ | p95 (ms), en yavaş set ↓ |
-|---|---|---|---|---|
-| Sabit kutu | | | | |
-| CSRT | | | | |
-| Yeni yöntem | | | | |
+| Yöntem | Success AUC ↑ | Norm. Precision ↑ | Precision ↑ | Recall ↑ | F1 ↑ | Kayıp olan set ↓ | p95 (ms), en yavaş set ↓ |
+|---|---|---|---|---|---|---|---|
+| Sabit kutu | | | | | | | |
+| CSRT | | | | | | | |
+| Yeni yöntem | | | | | | | |
 
 ↑ yüksek olan iyi, ↓ düşük olan iyi. **Sabit kutu**, ilk kutuyu hiç oynatmayan yöntemdir; o bile yüksek not alıyorsa setler fazla kolaydır.
 
 Bu tabloya set bazlı sonuçları (4. bölümdeki gibi) ve zorluk türüne göre ortalamaları ekleyin.
 
 1. p95 gecikmesi sınırı aşanları eleyin (saniyede 30 frame'lik canlı görüntü için yaklaşık 33 ms).
-2. Kalanları kayıp olan set sayısına ve Success AUC'ye göre karşılaştırın.
+2. Kalanları kayıp olan set sayısına ve Success AUC'ye göre karşılaştırın. Hedefin kaybolup döndüğü setlerde F1'e de bakın.
 3. Karar vermeden önce en kötü setlerin frame'lerine bakın; hatanın nedenini sayılardan iyi anlatırlar.
